@@ -1,0 +1,89 @@
+stages:
+  - lint
+  - test
+  - build
+
+variables:
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+  PNPM_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pnpm"
+
+# ── Backend ───────────────────────────────────────────────────────────────────
+
+backend:lint:
+  stage: lint
+  image: python:3.12-slim
+  cache:
+    paths:
+      - .cache/pip
+  before_script:
+    - pip install uv --quiet
+    - uv sync --frozen
+  script:
+    - uv run ruff check backend/
+    - uv run mypy backend/
+  rules:
+    - changes:
+        - backend/**/*
+        - pyproject.toml
+
+backend:test:
+  stage: test
+  image: python:3.12-slim
+  services:
+    - postgres:16-alpine
+  variables:
+    POSTGRES_DB: innorobix_test
+    POSTGRES_USER: innorobix
+    POSTGRES_PASSWORD: testpassword
+    DATABASE_URL: "postgresql://innorobix:testpassword@postgres/innorobix_test"
+  cache:
+    paths:
+      - .cache/pip
+  before_script:
+    - pip install uv --quiet
+    - uv sync --frozen
+  script:
+    - uv run pytest backend/tests/ -v --tb=short
+  rules:
+    - changes:
+        - backend/**/*
+        - pyproject.toml
+
+# ── Frontend ──────────────────────────────────────────────────────────────────
+
+frontend:lint:
+  stage: lint
+  image: node:20-alpine
+  cache:
+    paths:
+      - .cache/pnpm
+      - frontend/node_modules/
+  before_script:
+    - npm install -g pnpm --quiet
+    - cd frontend && pnpm install --frozen-lockfile
+  script:
+    - pnpm lint
+    - pnpm tsc --noEmit
+  rules:
+    - changes:
+        - frontend/**/*
+
+frontend:build:
+  stage: build
+  image: node:20-alpine
+  cache:
+    paths:
+      - .cache/pnpm
+      - frontend/node_modules/
+  before_script:
+    - npm install -g pnpm --quiet
+    - cd frontend && pnpm install --frozen-lockfile
+  script:
+    - pnpm build
+  artifacts:
+    paths:
+      - frontend/dist/
+    expire_in: 1 hour
+  rules:
+    - changes:
+        - frontend/**/*
